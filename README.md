@@ -49,7 +49,9 @@ The optional fixed mode waits for the confirmation before asserting. It changes 
 
 ## 2. Connect a model and run the agents
 
-Copy the settings template with `cp -n .env.example .env`. Choose the row that matches the model server you're using.
+Copy the settings template with `cp -n .env.example .env` and choose a model setup below.
+
+### Local model
 
 | Model setup | `LOCAL_MODEL_BASE_URL` | `OMEGA_MODEL` |
 | --- | --- | --- |
@@ -58,6 +60,18 @@ Copy the settings template with `cp -n .env.example .env`. Choose the row that m
 | Another OpenAI-compatible local server | Its API base address, generally ending in `/v1` | `local:` followed by the exact model ID it serves |
 
 `127.0.0.1` means the model is running on the same computer as Omega. Use the port your server listens on. If Ollama isn't running, start it with `ollama serve` in a separate terminal. Keep the model server open while the agents run.
+
+### University of Paderborn gateway
+
+If you have access to the university's gateway, replace `OMEGA_MODEL` in `.env` with:
+
+```dotenv
+OMEGA_MODEL=upb:kiconnect.mistralai-mistral-small-4-119b-2603
+```
+
+Export your gateway key as `UPB_API_KEY` in the terminal running Omega, or set it in your local `.env` file. Keep the key and `.env` private. Omega sends its model requests to the university gateway at `https://ai-gateway.uni-paderborn.de/v1`. The `LOCAL_MODEL_BASE_URL` setting applies only to local models.
+
+### Run a check
 
 ```sh
 npm run check
@@ -71,7 +85,7 @@ Open `morning-report.md` in the printed run folder. Its measured-results table c
 
 1. Run `npm run smoke`. It should finish two batches and print `shift_finished`.
 2. Run `npm run demo`. When it says **Triage finished**, press **Control+C**.
-3. Paste the resume command it printed. The log should show `check_resumed` with `report` next, then `check_succeeded`. The test batch should appear only once in the log.
+3. Paste the resume command it printed using the same `OMEGA_MODEL` and credentials. The log should show `check_resumed` with `report` next, then `check_succeeded`. The test batch should appear only once in the log.
 
 [Omega crash-resume example](https://github.com/future-agi/omega/tree/main/examples/cookbook/39-crash-safe-workflow)
 
@@ -81,7 +95,7 @@ Open `morning-report.md` in the printed run folder. Its measured-results table c
 npm run overnight
 ```
 
-On macOS, use `caffeinate -i npm run overnight` to prevent idle sleep. Keep the model server running. Omega starts a batch immediately, then starts another every 15 minutes, with a final batch at six hours. Leave this run uninterrupted and do the restart drill separately.
+On macOS, use `caffeinate -i npm run overnight` to prevent idle sleep. If you use a local model, keep its server running. Omega starts a batch immediately, then starts another every 15 minutes, with a final batch at six hours. Leave this run uninterrupted and do the restart drill separately.
 
 The run folder contains `run.jsonl`, the latest `morning-report.md`, and checkpoints. To summarize all completed batches, replace `overnight-EXAMPLE` with the folder name printed for your run:
 

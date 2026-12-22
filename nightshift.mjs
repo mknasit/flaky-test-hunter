@@ -38,26 +38,45 @@ function saveText(path, content) {
   renameSync(path + ".tmp", path);
 }
 
-async function runCheck(directory, { demo = false, resume = false, check = 1 } = {}) {
-  const model = process.env.OMEGA_MODEL || "openai:gpt-4o-mini";
+function resolveProvider(model) {
+  if (model.startsWith("local:")) {
+    return chatCompletionsModel({
+      id: model,
+      model: model.slice("local:".length),
+      baseUrl: process.env.LOCAL_MODEL_BASE_URL || "http://127.0.0.1:9931/v1",
+      defaultMaxOutputTokens: 450,
+    });
+  }
+
+  if (model.startsWith("upb:")) {
+    const apiKey = process.env.UPB_API_KEY?.trim();
+    if (!apiKey) {
+      throw new Error("Set UPB_API_KEY in .env or export it before running the agents.");
+    }
+    return chatCompletionsModel({
+      id: model,
+      model: model.slice("upb:".length),
+      baseUrl: "https://ai-gateway.uni-paderborn.de/v1",
+      apiKey,
+      defaultMaxOutputTokens: 450,
+    });
+  }
+
   if (model.startsWith("openai:") && !process.env.OPENAI_API_KEY) {
     throw new Error("Set OPENAI_API_KEY in .env before running the agents.");
   }
+  return createProviderFromModel(model);
+}
 
+async function runCheck(directory, { demo = false, resume = false, check = 1 } = {}) {
+  const model = process.env.OMEGA_MODEL || "openai:gpt-4o-mini";
   const checkpointPath = join(directory, `checkpoint-${check}.json`);
   const saved = resume ? JSON.parse(readFileSync(checkpointPath, "utf8")) : undefined;
   if (saved && saved.model !== model) {
     throw new Error(`Resume needs the original OMEGA_MODEL (${saved.model}).`);
   }
 
-  const provider = model.startsWith("local:")
-    ? chatCompletionsModel({
-        id: model,
-        model: model.slice("local:".length),
-        baseUrl: process.env.LOCAL_MODEL_BASE_URL || "http://127.0.0.1:9931/v1",
-        defaultMaxOutputTokens: 450,
-      })
-    : createProviderFromModel(model);
+  const provider = resolveProvider(model);
   const runtime = new OmegaRuntime({
     providers: new ProviderRegistry().register(provider),
   });
