@@ -68,9 +68,9 @@ async function runCheck(directory, { demo = false, resume = false, check = 1 } =
     model: provider.id,
     tools: [],
     instructions:
-      "Review the measured test results. A flaky test has both a pass and a failure. " +
-      "Use the supplied names, counts, and classifications. Describe what happened " +
-      "on failed attempts. Account for what the control test proves about message delivery.",
+      "Review the measured results. A flaky test has both passes and failures. A test with " +
+      "zero passes is a consistent failure. Use the supplied names, counts, and classifications. " +
+      "Distinguish a timed assertion from a cart quantity error. Treat passing tests as evidence, not as problems.",
   };
   const writer = {
     id: "report-writer",
@@ -79,8 +79,9 @@ async function runCheck(directory, { demo = false, resume = false, check = 1 } =
     tools: [],
     instructions:
       "Write a short Markdown morning note without code fences. Use the measured results as " +
-      "the source of truth. In under 100 words, give one practical next step. Label any unverified cause as a " +
-      "hypothesis, and never claim that a fix was applied or verified.",
+      "the source of truth. In under 100 words, distinguish intermittent failures from consistent " +
+      "failures and give a next step for each observed pattern. Label unverified causes as hypotheses. " +
+      "Never claim a passing test failed or that a fix was applied or verified.",
   };
 
   const workflow = defineWorkflow({
@@ -127,7 +128,10 @@ async function runCheck(directory, { demo = false, resume = false, check = 1 } =
   const input = saved?.checkpoint.state.input ?? (() => {
     const evidence = collectEvidence();
     log(directory, "test_batch_completed", { check, ...evidence });
-    return { evidence, evidenceText: JSON.stringify(evidence) };
+    const testSummaries = evidence.tests.map(({ failedAttempts, ...test }) => ({
+      ...test, firstFailure: failedAttempts[0],
+    }));
+    return { evidence, evidenceText: JSON.stringify({ ...evidence, tests: testSummaries }) };
   })();
   const result = saved
     ? await runner.resume(workflow, { input }, { checkpoint: saved.checkpoint })
@@ -141,14 +145,18 @@ async function runCheck(directory, { demo = false, resume = false, check = 1 } =
     throw new Error("Report Writer returned no Markdown.");
   }
   const timestamp = new Date().toISOString();
-  const lines = input.evidence.tests.flatMap((test) => [
-    `- **${test.name}** — ${test.classification}. Passed ${test.passed}/${input.evidence.attempts}, failed ${test.failed}/${input.evidence.attempts}.`,
-    ...test.failedAttempts.map((attempt) =>
-      `  - Attempt ${attempt.attempt}: confirmation delay ${attempt.delayMs} ms. Expected ${JSON.stringify(attempt.expected)}, got ${JSON.stringify(attempt.actual)}.`),
-  ]);
+  const rows = input.evidence.tests.map((test) =>
+    `| ${test.name} | ${test.passed} | ${test.failed} | ${test.classification} |`);
+  const failures = input.evidence.tests.flatMap(({ name, failedAttempts: [first] }) => {
+    if (!first) return [];
+    const timing = first.delayMs === undefined ? "" : ` at a confirmation delay of ${first.delayMs} ms`;
+    return [`- **${name}** (attempt ${first.attempt}${timing}): expected ${JSON.stringify(first.expected)}, got ${JSON.stringify(first.actual)}.`];
+  });
+  const resultTable = ["| Test | Passed | Failed | Result |", "| --- | ---: | ---: | --- |", ...rows].join("\n");
   saveText(join(directory, "morning-report.md"),
     `# Flaky Test Hunter morning report\n\nCheck ${check} · ${timestamp}\n\n` +
-    `${input.evidence.fixture}\n\n## Measured results\n\n${lines.join("\n")}\n\n` +
+    `${input.evidence.fixture} Each test ran ${input.evidence.attempts} times.\n\n## Measured results\n\n${resultTable}\n\n` +
+    (failures.length ? `## First failure for each affected test\n\n${failures.join("\n")}\n\n` : "") +
     `## Agent notes\n\n${result.output.trim()}\n`);
   log(directory, "check_succeeded", { check });
 }

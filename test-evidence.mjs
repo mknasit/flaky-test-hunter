@@ -4,9 +4,15 @@ import { fileURLToPath } from "node:url";
 const sample = fileURLToPath(new URL("./sample-app/", import.meta.url));
 // Virtual-time inputs for the demo. All attempts run the same code and assertions.
 const delays = [20, 20, 80, 20, 20, 80, 20, 20, 80, 20];
-const expectedTests = [
+const confirmationTests = [
   "confirmation arrives within a fixed wait",
   "confirmation delivers the expected message",
+];
+const expectedTests = [
+  ...confirmationTests,
+  "empty cart totals zero",
+  "cart totals one unit at its listed price",
+  "cart totals all units of the same item",
 ];
 
 export function collectEvidence() {
@@ -16,7 +22,8 @@ export function collectEvidence() {
 
   for (const [index, delayMs] of delays.entries()) {
     const child = spawnSync(process.execPath, [
-      "--test", "--test-reporter=./test-reporter.mjs", "confirmation.test.mjs",
+      "--test", "--experimental-test-isolation=none", "--test-reporter=./test-reporter.mjs",
+      "confirmation.test.mjs", "cart.test.mjs",
     ], {
       cwd: sample,
       encoding: "utf8",
@@ -44,7 +51,7 @@ export function collectEvidence() {
         test.failed += 1;
         test.failedAttempts.push({
           attempt: index + 1,
-          delayMs,
+          ...(confirmationTests.includes(result.name) && { delayMs }),
           expected: result.expected,
           actual: result.actual,
         });
@@ -54,7 +61,13 @@ export function collectEvidence() {
 
   return {
     attempts: delays.length,
-    fixture: "Controlled demo: the first test asserts at 50 ms, while the control test waits until delivery. Both exercise 20 ms and 80 ms confirmation delays using virtual time.",
+    fixture: [
+      "Controlled demo: confirmation arrives at 20 ms or 80 ms of virtual time.",
+      process.env.FLAKY_DEMO_FIXED === "1"
+        ? "Fixed mode waits for delivery before asserting."
+        : "Default mode checks for confirmation after 50 ms.",
+      "The cart fixture includes a repeatable quantity regression.",
+    ].join(" "),
     tests: [...tests.values()].map((test) => ({
       ...test,
       classification: test.failed === 0 ? "always passed" : test.passed === 0 ? "always failed" : "flaky",

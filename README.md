@@ -1,12 +1,23 @@
 # Flaky Test Hunter
 
-A Night Shift hackathon project that reruns tests and shows which ones sometimes pass and sometimes fail. Omega runs two JavaScript agents: **Test Triage** reads the measured results, and **Report Writer** writes a morning report. A saved checkpoint lets Omega resume at the report step after a restart.
+A WeMakeDevs Night Shift hackathon project that reruns tests and turns their results into a morning report. It tells a developer which tests are intermittent, which fail consistently, and which pass every time. The checkout app is a controlled sample so the results are reproducible.
 
-The sample simulates an order confirmation arriving in 20 ms or 80 ms. A test that checks after 50 ms fails on the slower attempts. The control test waits for delivery and passes at both delays. The delays are controlled so anyone can reproduce the same results. Tirion added the optional fix for the timing-sensitive test. OpenAI Codex helped prepare the starter, local test setup, and log summary.
+## What runs overnight
+
+| Part | What it does | What it leaves behind |
+| --- | --- | --- |
+| Node.js test runner | Runs the same five tests in each of ten attempts. It records what actually passed and failed. | Measured counts and failed assertions in `run.jsonl`. |
+| Test Triage agent | Reads the measured results and identifies which failure patterns need attention. | Triage findings saved in an Omega checkpoint. |
+| Report Writer agent | Turns those findings into a report with a results table and suggested next steps. | `morning-report.md`. |
+| Omega | Starts each batch, hands the results between the agents, and saves their progress for a restart. | Timestamps, check outcomes, and checkpoints. |
+| Tirion | Helped develop the optional timing fix used in the before-and-after demo. | The change that enables `FLAKY_DEMO_FIXED=1`. |
+| SonarQube Cloud | Scans the JavaScript project pushed to GitHub. | A quality-gate result for the `main` branch. |
+
+The agents use a configured model to explain the evidence. Node.js supplies the counts. OpenAI Codex helped with the starter, local setup, additional sample tests, and log-summary tool.
 
 ## 1. Try it without an AI model
 
-Prerequisites: Git and Node.js 22.18 or newer. From a terminal:
+Install Git and Node.js 22.18 or newer, then run:
 
 ```sh
 git clone https://github.com/mknasit/flaky-test-hunter.git
@@ -17,35 +28,42 @@ npm run evidence
 FLAKY_DEMO_FIXED=1 npm run evidence
 ```
 
-| Test | Default mode | Fixed mode |
+| Test | What it checks | Default mode | Fixed mode |
+| --- | --- | --- | --- |
+| Confirmation arrives within a fixed wait | A 50 ms check sees confirmations that arrive in 20 ms, but misses the ones that arrive in 80 ms. | **Flaky** · 7 pass, 3 fail | **Always passed** · 10 pass, 0 fail |
+| Confirmation delivers the expected message | The message is correct once the confirmation arrives. | **Always passed** · 10 pass, 0 fail | **Always passed** · 10 pass, 0 fail |
+| Empty cart totals zero | A cart with no items costs zero cents. | **Always passed** · 10 pass, 0 fail | **Always passed** · 10 pass, 0 fail |
+| Cart totals one unit at its listed price | One unit priced at 500 cents costs 500 cents. | **Always passed** · 10 pass, 0 fail | **Always passed** · 10 pass, 0 fail |
+| Cart totals all units of the same item | Three units priced at 500 cents should cost 1,500 cents. The sample cart counts only one unit. | **Always failed** · 0 pass, 10 fail | **Always failed** · 0 pass, 10 fail |
+
+| Result | What it means |
+| --- | --- |
+| **Pass** | An assertion got the expected result in one attempt. |
+| **Fail** | The actual result differed from the expected result in one attempt. |
+| **Flaky** | The same test both passed and failed across the measured attempts. |
+| **Always failed** | The test failed on every attempt. In this example the reproducible cause is the cart's quantity bug. |
+| **Check succeeded** | Omega processed the test evidence and wrote a report. A successful check can include tests that failed. |
+| **Check failed** | The test runner or workflow could not complete its work, for example because the model server stopped responding. |
+
+The optional fixed mode waits for the confirmation before asserting. It changes the timing-sensitive test only. The cart regression remains so the report can still distinguish a reproducible bug from a flaky test.
+
+## 2. Connect a model and run the agents
+
+Copy the settings template with `cp -n .env.example .env`. Choose the row that matches the model server you're using.
+
+| Model setup | `LOCAL_MODEL_BASE_URL` | `OMEGA_MODEL` |
 | --- | --- | --- |
-| Confirmation arrives within a fixed wait | 7 passed, 3 failed | 10 passed, 0 failed |
-| Confirmation delivers the expected message | 10 passed, 0 failed | 10 passed, 0 failed |
+| This team's local llama.cpp setup | `http://127.0.0.1:9931/v1` | `local:qwen3-1.7b` |
+| Ollama on its default port, after running `ollama pull qwen3:1.7b` | `http://127.0.0.1:11434/v1` | `local:qwen3:1.7b` |
+| Another OpenAI-compatible local server | Its API base address, generally ending in `/v1` | `local:` followed by the exact model ID it serves |
 
-A failed assertion is evidence the hunter uses to classify a test. A failed **check** means the test runner or workflow could not finish its work.
-
-## 2. Run the two agents once
-
-Start an OpenAI-compatible model server. For Ollama, start it, then run `ollama pull qwen3:1.7b`. Copy the example settings:
-
-```sh
-cp -n .env.example .env
-```
-
-If you use Ollama on its default port, set these two lines in `.env`:
-
-```dotenv
-OMEGA_MODEL=local:qwen3:1.7b
-LOCAL_MODEL_BASE_URL=http://127.0.0.1:11434/v1
-```
-
-For another server, use its API base URL and exact model ID. The supplied `.env.example` defaults to the development team's local llama.cpp setup on port 9931.
+`127.0.0.1` means the model is running on the same computer as Omega. Use the port your server listens on. If Ollama isn't running, start it with `ollama serve` in a separate terminal. Keep the model server open while the agents run.
 
 ```sh
 npm run check
 ```
 
-Open `morning-report.md` in the run folder printed by the command. **Measured results** come from Node's test runner. **Agent notes** can suggest places to investigate.
+Open `morning-report.md` in the printed run folder. Its measured-results table comes from the test runner. The agent notes explain possible causes and next steps.
 
 [Omega installation](https://github.com/future-agi/omega/blob/main/docs/public-docs/get-started/installation.md) · [Ollama OpenAI compatibility](https://docs.ollama.com/api/openai-compatibility)
 
@@ -57,18 +75,18 @@ Open `morning-report.md` in the run folder printed by the command. **Measured re
 
 [Omega crash-resume example](https://github.com/future-agi/omega/tree/main/examples/cookbook/39-crash-safe-workflow)
 
-## 4. Run overnight and read the log
+## 4. Run overnight and summarize the log
 
 ```sh
 npm run overnight
 ```
 
-On macOS, use `caffeinate -i npm run overnight` to prevent idle sleep. Keep the model server running. The workflow runs a batch immediately, then every 15 minutes, with a final batch at six hours. Leave this run uninterrupted and do the restart drill separately.
+On macOS, use `caffeinate -i npm run overnight` to prevent idle sleep. Keep the model server running. Omega starts a batch immediately, then starts another every 15 minutes, with a final batch at six hours. Leave this run uninterrupted and do the restart drill separately.
 
-The run folder contains `run.jsonl`, the latest `morning-report.md`, and checkpoints. To summarize all completed batches, replace the path below with the path printed for your run:
+The run folder contains `run.jsonl`, the latest `morning-report.md`, and checkpoints. To summarize all completed batches, replace `overnight-EXAMPLE` with the folder name printed for your run:
 
 ```sh
-npm run summary -- runs/overnight-EXAMPLE/run.jsonl
+npm run summary -- overnight-EXAMPLE
 ```
 
-The summary reads the log directly, so it works without an AI model. It shows the start and latest log times, whether completion was recorded, check failures, and total passes and failures per test. For hackathon evidence, keep the original timestamped `run.jsonl`. API keys in `.env` and checkpoint files belong on your local machine.
+The command reads `runs/overnight-EXAMPLE/run.jsonl` from this checkout and works without a model server. To summarize a run from another checkout, copy its `run.jsonl` into a named folder under this project's `runs/` directory. For your hackathon submission, keep the original timestamped log. Leave your `.env` and checkpoint files private.

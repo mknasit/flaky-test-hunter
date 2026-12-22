@@ -1,14 +1,40 @@
-import { readFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-function readEvents(file) {
-  return readFileSync(file, "utf8")
+const runsDirectory = fileURLToPath(new URL("./runs", import.meta.url));
+
+function readRunLog(runArgument) {
+  const match = /^(?:runs\/)?([a-zA-Z0-9][a-zA-Z0-9_-]*)(?:\/run\.jsonl)?$/.exec(runArgument);
+  if (!match) throw new Error("Provide a run folder name such as overnight-EXAMPLE.");
+  if (!lstatSync(runsDirectory).isDirectory()) {
+    throw new Error("The project runs folder must be a local directory.");
+  }
+
+  const run = readdirSync(runsDirectory, { withFileTypes: true })
+    .find((entry) => entry.isDirectory() && entry.name === match[1]);
+  if (!run) throw new Error(`No run folder named ${match[1]} in this project's runs directory.`);
+
+  const logPath = join(runsDirectory, run.name, "run.jsonl");
+  if (!lstatSync(logPath).isFile()) throw new Error("The run log must be a regular file.");
+  const descriptor = openSync(logPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    if (!fstatSync(descriptor).isFile()) throw new Error("The run log must be a regular file.");
+    return readFileSync(descriptor, "utf8");
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
+function readEvents(runArgument) {
+  return readRunLog(runArgument)
     .split(/\r?\n/)
     .flatMap((line, index) => {
       if (!line.trim()) return [];
       try {
         return [JSON.parse(line)];
       } catch {
-        throw new Error(`Invalid JSON on line ${index + 1} of ${file}.`);
+        throw new Error(`Invalid JSON on line ${index + 1} of run.jsonl.`);
       }
     });
 }
@@ -64,9 +90,9 @@ function summarize(events) {
 }
 
 try {
-  const logFile = process.argv[2];
-  if (!logFile) throw new Error("Usage: npm run summary -- path/to/run.jsonl");
-  console.log(summarize(readEvents(logFile)));
+  const runArgument = process.argv[2];
+  if (!runArgument) throw new Error("Usage: npm run summary -- overnight-EXAMPLE");
+  console.log(summarize(readEvents(runArgument)));
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;
