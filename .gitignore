@@ -1,0 +1,8 @@
+node_modules/
+.env
+runs/
+
+.tools/
+*.pdf
+
+.DS_Store

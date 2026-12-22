@@ -1,0 +1,19 @@
+{
+  "name": "flaky-test-hunter",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "check": "node --env-file-if-exists=.env nightshift.mjs check",
+    "demo": "node --env-file-if-exists=.env nightshift.mjs demo",
+    "resume": "node --env-file-if-exists=.env nightshift.mjs resume",
+    "overnight": "node --env-file-if-exists=.env nightshift.mjs overnight",
+    "evidence": "node --env-file-if-exists=.env nightshift.mjs evidence",
+    "smoke": "node --env-file-if-exists=.env nightshift.mjs smoke"
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "1.9.0"
+  }
+}
